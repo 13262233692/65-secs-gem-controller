@@ -1,0 +1,27 @@
+[package]
+name = "secs-gem-native"
+version = "1.0.0"
+edition = "2021"
+description = "SECS/GEM Native Module - HSMS Protocol & SECS-II Decoder"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+napi = { version = "2", features = ["async", "serde", "error_anyhow"] }
+napi-derive = "2"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+bytes = "1"
+thiserror = "1"
+log = "0.4"
+env_logger = "0.10"
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = true
+opt-level = 3
+strip = true
