@@ -5,6 +5,7 @@ use tokio::net::TcpStream;
 use tokio::sync::{mpsc, oneshot, Mutex};
 
 use super::frame::{HsmsFrame, HsmsMessageType};
+use super::frame_accumulator::FrameAccumulator;
 use super::state_machine::{HsmsStateMachine, StateTransition};
 use super::timeout::HsmsTimeoutConfig;
 
@@ -141,8 +142,8 @@ impl HsmsConnection {
             };
 
             if let Some(mut stream) = read_stream {
-                let mut buf = Vec::with_capacity(4096);
-                let mut read_buf = [0u8; 4096];
+                let mut accumulator = FrameAccumulator::new();
+                let mut read_buf = [0u8; 8192];
                 loop {
                     let timeout = tokio::time::timeout(
                         t7_timeout,
@@ -156,57 +157,50 @@ impl HsmsConnection {
                             break;
                         }
                         Ok(Ok(n)) => {
-                            buf.extend_from_slice(&read_buf[..n]);
-                            let mut inner = inner_arc.lock().await;
-                            inner.messages_received += 1;
+                            let chunk = &read_buf[..n];
 
-                            while buf.len() >= 4 {
-                                let msg_len = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
-                                if buf.len() < msg_len + 4 {
-                                    break;
-                                }
-
-                                if let Ok(frame) = HsmsFrame::decode(&buf[..msg_len + 4]) {
-                                    let sys_bytes = frame.system_bytes;
-
-                                    if frame.message_type == HsmsMessageType::SelectRsp {
-                                        let mut inner = inner_arc.lock().await;
-                                        let _ = inner.state_machine.transition(StateTransition::SelectAccepted);
-                                        if let Some(tx) = inner.reply_channels.remove(&sys_bytes) {
-                                            let _ = tx.send(frame);
-                                        }
-                                    } else if frame.message_type == HsmsMessageType::Separate {
-                                        let mut inner = inner_arc.lock().await;
-                                        let _ = inner.state_machine.transition(StateTransition::SeparateReceived);
-                                        break;
-                                    } else if frame.message_type == HsmsMessageType::LinktestReq {
-                                        let rsp = HsmsFrame::linktest_rsp(frame.system_bytes);
-                                        let data = rsp.encode();
-                                        let mut inner = inner_arc.lock().await;
-                                        if let Some(ref mut s) = inner.stream {
-                                            let _ = s.write_all(&data).await;
-                                        }
-                                        inner.messages_sent += 1;
-                                    } else if frame.is_reply() {
-                                        let mut inner = inner_arc.lock().await;
-                                        if let Some(tx) = inner.reply_channels.remove(&sys_bytes) {
-                                            let _ = tx.send(frame);
-                                        }
-                                    } else {
-                                        if let Some(ref tx) = inner.event_tx {
-                                            let msg = Self::frame_to_hsms_message(&frame, "RECV");
-                                            let _ = tx.send(msg);
-                                        }
-                                    }
-                                }
-
-                                buf.drain(..msg_len + 4);
+                            if let Err(_e) = accumulator.feed(chunk) {
+                                let mut inner = inner_arc.lock().await;
+                                let _ = inner.state_machine.transition(StateTransition::ConnectionLost);
+                                break;
                             }
 
-                            {
-                                let mut inner = inner_arc.lock().await;
-                                inner.stream = Some(stream);
-                                stream = inner.stream.take().unwrap();
+                            let frames = accumulator.drain_frames();
+
+                            for frame in frames {
+                                let sys_bytes = frame.system_bytes;
+
+                                if frame.message_type == HsmsMessageType::SelectRsp {
+                                    let mut inner = inner_arc.lock().await;
+                                    let _ = inner.state_machine.transition(StateTransition::SelectAccepted);
+                                    if let Some(tx) = inner.reply_channels.remove(&sys_bytes) {
+                                        let _ = tx.send(frame);
+                                    }
+                                } else if frame.message_type == HsmsMessageType::Separate {
+                                    let mut inner = inner_arc.lock().await;
+                                    let _ = inner.state_machine.transition(StateTransition::SeparateReceived);
+                                    break;
+                                } else if frame.message_type == HsmsMessageType::LinktestReq {
+                                    let rsp = HsmsFrame::linktest_rsp(frame.system_bytes);
+                                    let data = rsp.encode();
+                                    let mut inner = inner_arc.lock().await;
+                                    if let Some(ref mut s) = inner.stream {
+                                        let _ = s.write_all(&data).await;
+                                    }
+                                    inner.messages_sent += 1;
+                                } else if frame.is_reply() {
+                                    let mut inner = inner_arc.lock().await;
+                                    if let Some(tx) = inner.reply_channels.remove(&sys_bytes) {
+                                        let _ = tx.send(frame);
+                                    }
+                                } else {
+                                    let mut inner = inner_arc.lock().await;
+                                    inner.messages_received += 1;
+                                    if let Some(ref tx) = inner.event_tx {
+                                        let msg = Self::frame_to_hsms_message(&frame, "RECV");
+                                        let _ = tx.send(msg);
+                                    }
+                                }
                             }
                         }
                         Ok(Err(_)) => {

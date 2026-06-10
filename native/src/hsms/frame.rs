@@ -205,13 +205,14 @@ impl HsmsFrame {
 
         if self.s_type > 0 {
             buf.push(0);
-            buf.push(self.s_type);
+            buf.push(0);
         } else {
             buf.push(self.stream);
             buf.push(self.function);
         }
 
         buf.push(self.p_type);
+        buf.push(self.s_type);
 
         buf.extend_from_slice(&self.system_bytes);
 
