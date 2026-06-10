@@ -7,7 +7,7 @@ use napi::bindgen_prelude::*;
 use napi_derive::napi;
 
 use hsms::HsmsConnection;
-use secs2::Secs2Decoder;
+use secs2::{Secs2Decoder, Secs2Encoder};
 
 #[napi(object)]
 pub struct HsmsConfig {
@@ -141,8 +141,44 @@ impl HsmsClient {
 
     #[napi]
     pub fn encode_secs2(&self, node: Secs2Node) -> Result<Buffer> {
-        Secs2Decoder::encode(&node)
+        Secs2Encoder::encode(&node)
             .map(|v| Buffer::from(v))
             .map_err(|e| Error::from_reason(e.to_string()))
     }
+
+    #[napi]
+    pub fn build_and_encode(&self, stream: u8, function: u8, node: Secs2Node) -> Result<BuildResult> {
+        let payload = Secs2Encoder::encode(&node)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        Ok(BuildResult {
+            stream,
+            function,
+            payload: Buffer::from(payload),
+        })
+    }
+
+    #[napi]
+    pub async fn send_s2f41(&self, node: Secs2Node) -> Result<HsmsMessage> {
+        let payload = Secs2Encoder::encode(&node)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        self.conn.send_message(2, 41, payload)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    #[napi]
+    pub async fn send_s7f3(&self, node: Secs2Node) -> Result<HsmsMessage> {
+        let payload = Secs2Encoder::encode(&node)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        self.conn.send_message(7, 3, payload)
+            .await
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+}
+
+#[napi(object)]
+pub struct BuildResult {
+    pub stream: u8,
+    pub function: u8,
+    pub payload: Buffer,
 }

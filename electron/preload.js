@@ -13,6 +13,10 @@ contextBridge.exposeInMainWorld('secsGem', {
   sendS1F17: () => ipcRenderer.invoke('hsms:sendS1F17'),
   decodeSecs2: (data) => ipcRenderer.invoke('hsms:decodeSecs2', data),
   encodeSecs2: (node) => ipcRenderer.invoke('hsms:encodeSecs2', node),
+  buildAndEncode: (stream, functionCode, node) =>
+    ipcRenderer.invoke('hsms:buildAndEncode', stream, functionCode, node),
+  sendS2F41: (node) => ipcRenderer.invoke('hsms:sendS2F41', node),
+  sendS7F3: (node) => ipcRenderer.invoke('hsms:sendS7F3', node),
 
   onConnectionChange: (callback) => {
     ipcRenderer.on('hsms:connectionChange', (_event, status) => callback(status));

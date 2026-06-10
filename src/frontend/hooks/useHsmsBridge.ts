@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import type { HsmsConfig, ConnectionStatus, HsmsMessage, Secs2Node } from '../types';
+import type { HsmsConfig, ConnectionStatus, HsmsMessage, Secs2Node, BuildResult } from '../types';
 
 const DEFAULT_CONFIG: HsmsConfig = {
   host: '127.0.0.1',
@@ -97,6 +97,52 @@ export function useHsmsBridge() {
     setSelectedMessage(node);
   }, []);
 
+  const encodeSecs2 = useCallback(async (node: Secs2Node): Promise<number[] | null> => {
+    const api = window.secsGem;
+    if (!api) return null;
+    const result = await api.encodeSecs2(node);
+    if (result.error) {
+      setError(result.error);
+      return null;
+    }
+    return result.data ?? null;
+  }, []);
+
+  const buildAndEncode = useCallback(async (stream: number, functionCode: number, node: Secs2Node): Promise<BuildResult | null> => {
+    const api = window.secsGem;
+    if (!api) return null;
+    const result = await api.buildAndEncode(stream, functionCode, node);
+    if (result.error) {
+      setError(result.error);
+      return null;
+    }
+    return result.data ?? null;
+  }, []);
+
+  const sendS2F41 = useCallback(async (node: Secs2Node): Promise<HsmsMessage | null> => {
+    const api = window.secsGem;
+    if (!api) return null;
+    setError(null);
+    const result = await api.sendS2F41(node);
+    if (result.error) {
+      setError(result.error);
+      return null;
+    }
+    return result.data ?? null;
+  }, []);
+
+  const sendS7F3 = useCallback(async (node: Secs2Node): Promise<HsmsMessage | null> => {
+    const api = window.secsGem;
+    if (!api) return null;
+    setError(null);
+    const result = await api.sendS7F3(node);
+    if (result.error) {
+      setError(result.error);
+      return null;
+    }
+    return result.data ?? null;
+  }, []);
+
   return {
     connectionStatus,
     config,
@@ -107,5 +153,9 @@ export function useHsmsBridge() {
     disconnect,
     updateConfig,
     selectMessage,
+    encodeSecs2,
+    buildAndEncode,
+    sendS2F41,
+    sendS7F3,
   };
 }

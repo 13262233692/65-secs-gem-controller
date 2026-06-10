@@ -225,7 +225,49 @@ function setupIpcHandlers(nativeModule) {
     }
     try {
       const buf = hsmsClient.encodeSecs2(node);
-      return { data: Buffer.from(buf) };
+      return { data: Array.from(Buffer.from(buf)) };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+
+  ipcMain.handle('hsms:buildAndEncode', async (_event, stream, functionCode, node) => {
+    if (!hsmsClient) {
+      return { error: 'Not connected' };
+    }
+    try {
+      const result = hsmsClient.buildAndEncode(stream, functionCode, node);
+      return { data: { stream: result.stream, function: result.function, payload: Array.from(Buffer.from(result.payload)) } };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+
+  ipcMain.handle('hsms:sendS2F41', async (_event, node) => {
+    if (!hsmsClient) {
+      return { error: 'Not connected' };
+    }
+    try {
+      const msg = await hsmsClient.sendS2F41(node);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('hsms:message', msg);
+      }
+      return { data: msg };
+    } catch (err) {
+      return { error: err.message };
+    }
+  });
+
+  ipcMain.handle('hsms:sendS7F3', async (_event, node) => {
+    if (!hsmsClient) {
+      return { error: 'Not connected' };
+    }
+    try {
+      const msg = await hsmsClient.sendS7F3(node);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('hsms:message', msg);
+      }
+      return { data: msg };
     } catch (err) {
       return { error: err.message };
     }
